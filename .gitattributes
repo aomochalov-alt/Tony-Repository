@@ -1,0 +1,4 @@
+runtime/** -text
+*.bat -text
+*.whl -text
+*.pdf -text
