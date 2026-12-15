@@ -68,7 +68,50 @@ proc.stdout.once('data',async buf=>{
    const idx=t[0]*2+t[1]/30-16
    for(const k of ['need','actual','deficit','excess'])assert.equal(row[k],check.result[row.team][row.date][k][idx])
   }
-  console.log('UI logic, HTTP and JSON checks passed')
+  // Parse both Excel-oriented CSVs independently of the frontend serializer.
+  for(const k of ['coverage','schedule'])click('download:'+k+':csv')
+  assert.match(elements.dialog.innerHTML,/Период отчётов/)
+  for(const [j,obj] of [coverage,schedule].entries()){
+   const bytes=Buffer.from(await exports[j+3].arrayBuffer())
+   assert.equal(bytes.subarray(0,3).toString('hex'),'efbbbf')
+   const script=[
+    'import csv, json, sys, io',
+    'r=csv.reader(io.StringIO(sys.stdin.buffer.read().decode("utf-8-sig")),delimiter=";")',
+    'print(json.dumps(list(r)))'
+   ].join('\n')
+   const parsed=require('node:child_process').spawnSync(process.env.PYTHON||'python3',['-c',script],{input:bytes,maxBuffer:5000000})
+   assert.equal(parsed.status,0)
+   const [header,...lines]=JSON.parse(parsed.stdout)
+   assert.equal(header[0],'Расчёт')
+   assert.equal(lines.length,obj.rows.length)
+   lines.forEach((cols,i)=>{
+    const expected=[obj.version,...Object.values(obj.rows[i])].map(v=>typeof v==='number'?String(v).replace('.',','):v??'')
+    assert.deepEqual(cols,expected)
+   })
+  }
+  assert.equal(run(`csvCell('Тест; "ФИО"')`),'"Тест; ""ФИО"""')
+  assert.equal(run(`csvCell('=1+1')`),'"\'=1+1"')
+  assert.equal(run('csvCell(7.5)'),'7,5')
+  assert.equal(run('csvCell(null)'),'')
+  assert.equal(run('csvCell(0)'),'0')
+  click('close')
+  events.change({target:{id:'team',value:'Отдел А'}})
+  click('mode:1')
+  click('export')
+  run("$('[name=period]').value='day'")
+  click('download:coverage:csv')
+  assert.equal((await exports.at(-1).text()).trim().split('\r\n').length,25)
+  run("$('[name=period]').value='view'")
+  click('download:coverage:csv')
+  assert.equal((await exports.at(-1).text()).trim().split('\r\n').length,169)
+  click('close')
+  click('help')
+  assert.match(elements.dialog.innerHTML,/Как пользоваться/)
+  click('close')
+  click('gaps')
+  assert.match(elements.main.innerHTML,/Показать все интервалы/)
+  console.log('UI logic, HTTP, CSV and JSON checks passed')
+
  }finally{
   proc.kill()
   proc.once('exit',()=>fs.rmSync(temp,{recursive:true}))

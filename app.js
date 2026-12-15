@@ -18,12 +18,13 @@ const paths={
 }
 const icon=k=>k?'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>':''
 const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-const btn=(a,t='',i='',c='',hint='')=>'<button type="button" class="'+c+'" data-a="'+esc(a)+'" title="'+esc(hint)+'">'+icon(i)+t+'</button>'
+const hintAttr=hint=>hint?' data-tip="'+esc(hint)+'"':''
+const btn=(a,t='',i='',c='',hint='')=>'<button type="button" class="'+c+'" data-a="'+esc(a)+'"'+hintAttr(hint)+(!t&&hint?' aria-label="'+esc(hint)+'"':'')+'>'+icon(i)+t+'</button>'
 const pad=x=>String(x).padStart(2,'0'), time=x=>pad(Math.floor(x/2))+':'+(x%2?'30':'00')
 const seq=n=>Array.from({length:n},(_,i)=>i),sum=a=>a.reduce((x,y)=>x+y,0)
 const fmt=(d,options={day:'numeric',month:'long'})=>new Date(d+'T12:00').toLocaleDateString('ru-RU',options)
 const weekday=d=>(new Date(d+'T12:00').getDay()+6)%7
-const flags=(a,b)=>'<div class="signal" title="Максимальный дефицит и избыток"><span class="bad">−'+a+'</span><span class="good">+'+b+'</span></div>'
+const flags=(a,b)=>'<div class="signal">'+(a?'<span class="bad">−'+a+'</span>':'')+(b?'<span class="good">+'+b+'</span>':'')+(!a&&!b?'<span class="good">✓</span>':'')+'</div>'
 const selected=()=>team?[team]:teams
 const teamOptions=(v,all=false)=>(all?'<option value="">Все отделы</option>':'')+teams.map(t=>'<option '+(t===v?'selected':'')+'>'+esc(t)+'</option>').join('')
 const filter=()=>'<select id="team" aria-label="Отдел">'+teamOptions(team,true)+'</select>'
@@ -37,17 +38,30 @@ function stats(d,source=state.result,ts=selected()){
  s.n=rows.flatMap(r=>Object.values(r.shifts)).filter(v=>v.status==='work').length
  return s
 }
-function spark(arr,c,id){
- const h=Math.max(1,...arr),p=arr.map((v,i)=>[i*5,39-35*v/h].join(',')).join(' ')
- return '<svg class="spark" viewBox="0 0 115 42" preserveAspectRatio="none"><defs><linearGradient id="g'+id+'" x2="0" y2="1"><stop stop-color="'+c+'" stop-opacity=".22"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs><polygon points="0,42 '+p+' 115,42" fill="url(#g'+id+')"/><polyline points="'+p+'" stroke="'+c+'" fill="none" stroke-width="2" stroke-linejoin="round"/></svg>'
-}
+const local=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:1})
 function cards(s){
- const metrics=[
- ['Потребность','users','#5557eb',s.need,'в пике',Math.max(...s.need)],
- ['На линии','clock','#168bbf',s.actual,'в пике',Math.max(...s.actual)],
- ['Дефицит','alert','#eb5662',s.deficit,'чел.·ч',sum(s.deficit)/2],
- ['Покрытие','check','#04a782',s.need.map((n,i)=>n?100-100*s.deficit[i]/n:100),'%',s.rate]]
- return '<div class="stats">'+metrics.map(([label,i,c,a,u,v],j)=>'<article class="card" data-a="page:1" title="Покрытие за '+fmt(date)+'"><div class="row"><span class="symbol" style="--c:'+c+'">'+icon(i)+'</span>'+label+'</div><div class="value">'+v+'<span>'+u+'</span></div><small>'+[fmt(date),s.n+' на сменах',s.deficit.filter(Boolean).length+' из 24 интервалов','избыток '+sum(s.excess)/2+' чел.·ч'][j]+'</small>'+spark(a,c,j)+'</article>').join('')+'</div>'
+ const peak=Math.max(...s.need), i=s.need.indexOf(peak)
+ const worst=Math.max(...s.deficit), w=s.deficit.indexOf(worst)
+ const shortage=s.deficit.filter(Boolean).length
+ const rangeText=i=>time(i+16)+'–'+time(i+17)
+ const items=[
+  ['Покрытие',local(s.rate)+'%',s.n+' чел. на сменах','check','#078664',
+   'Доля потребности, закрытая за день. Лишние сотрудники одного отдела не компенсируют нехватку в другом.'],
+  ['На линии / нужно',s.actual[i]+' <em>/ '+peak+'</em>',peak?'В пик спроса, '+rangeText(i):'Нет спроса за день','users','#5053d8',
+   'Работают без перерыва / требуются в первый интервал максимального спроса. Откройте детализацию по получасам.'],
+  ['Дефицит',local(sum(s.deficit)/2)+' <em>чел.·ч</em>',shortage+' из 24 интервалов','alert','#c43649',
+   'Сумма недостающих человеко-часов. Например, два оператора в течение получаса дают один человеко-час дефицита.'],
+  ['Избыток',local(sum(s.excess)/2)+' <em>чел.·ч</em>',s.excess.filter(Boolean).length+' из 24 интервалов','clock','#087e91',
+   'Суммарное время сверх потребности. При планировании проверьте возможность переноса перерывов на эти интервалы.']
+ ]
+ const cards=items.map(([label,value,detail,ic,c,hint],j)=>
+  '<button class="metric" style="--c:'+c+'" data-a="'+(j===2&&shortage?'gaps':'page:1')+'"'+hintAttr(hint)+'><span class="symbol">'+icon(ic)+'</span><span class="metricText">'+label+'<b>'+value+'</b><small>'+detail+'</small></span></button>').join('')
+ const summary=worst?'Не хватает до <b>'+worst+' чел.</b> в '+rangeText(w)+' · '+fmt(date):'На '+fmt(date)+' все интервалы обеспечены'
+ return '<section class="summary"><div class="metrics">'+cards+'</div><div class="bar notice '+(worst?'warn':'ok')+'"><div class="row">'+icon(worst?'alert':'check')+'<span>'+summary+'</span></div>'+btn(page===1?'page:0':worst?'gaps':'page:1',page===1?'Перейти к графику':worst?'Показать дефицит':'Подробнее о покрытии','right','plain')+'</div></section>'
+}
+function filters(){
+ return '<div class="bar filters"><div class="row"><label>Отдел '+filter()+'</label><label>Дата '+dateInput()+'</label></div>'+
+ (page===0?btn('load','Изменить прогноз звонков','chart','plain','Изменить нагрузку отдела на выбранную дату'):page===1?btn('load','Изменить прогноз звонков','edit','plain'):btn('teams','Управление отделами','users','plain'))+'</div>'
 }
 function person(e,action='person'){
  const words=e.name.trim().split(/\s+/)
@@ -67,7 +81,8 @@ function cell(e,d,i){
  let c=v.status,l=shiftLabel(v),hint=e.name+' · '+fmt(d)+' · '+l
  if(v.status==='work')hint+=' · Перерыв '+time(v.break)+'–'+time(v.resume)
  const auto=(!e.days[d]||e.days[d].status==='auto')&&e.active!==false
- if(auto)hint+=' · Автоматическое назначение'
+ if(auto)hint+=' · Выбрано автоматически'
+ hint+=' · Нажмите для изменения'
  if(mode===0){
    const t=i+16
    if(c==='work')c=t<v.start||t>=v.end?'':t>=v.break&&t<v.resume?'pause':'work'
@@ -78,18 +93,21 @@ function cell(e,d,i){
 function calendar(s){
  const ds=range(),first=ds[0],last=ds.at(-1)
  const period=mode===0?fmt(date)+' '+date.slice(0,4):mode===2?fmt(date,{month:'long',year:'numeric'}): (first.slice(5,7)===last.slice(5,7)?+first.slice(-2):fmt(first))+' – '+fmt(last)+' '+last.slice(0,4)
- let html='<div class="bar toolbar"><div class="row">'+btn('prev','','left','square','Назад')+btn('next','','right','square','Вперёд')+btn('pick',period,'cal','plain period','Выбрать дату')+'<input id="date" type="date" style="position:absolute;width:1px;height:1px;opacity:0;padding:0;pointer-events:none" value="'+date+'" min="'+dates[0]+'" max="'+dates.at(-1)+'"></div><div class="row">'+filter()+'<div class="segment">'+['День','Неделя','Месяц'].map((l,i)=>btn('mode:'+i,l,'',mode===i?'on':'')).join('')+'</div></div></div>'
- html+='<div class="legend">'+Object.keys(labels).slice(0,4).map(k=>'<span><i class="'+k+'"></i>'+labels[k]+'</span>').join('')+(mode?'<span>• Автосмена</span>':'<span>Ⅱ Перерыв</span>')+'<span class="bad">− Дефицит</span><span class="good">+ Избыток</span></div>'
+ let html='<div class="bar toolbar"><div class="row">'+btn('prev','','left','square','Предыдущий период')+'<h2 class="period">'+period+'</h2>'+btn('next','','right','square','Следующий период')+'</div><div class="row"><input type="search" id="rosterSearch" aria-label="Поиск по календарю" placeholder="Найти сотрудника" value="'+esc(rosterSearch)+'"><div class="segment">'+['День','Неделя','Месяц'].map((l,i)=>btn('mode:'+i,l,'',mode===i?'on':'')).join('')+'</div></div></div>'
+ html+='<div class="legend">'+Object.keys(labels).slice(0,4).map(k=>'<span><i class="'+k+'"></i>'+labels[k]+'</span>').join('')+(mode?'<span>• Автосмена</span>':'<span>Ⅱ Перерыв</span>')+'<span class="bad">− Дефицит</span><span class="good">+ Избыток</span><span class="instruction">Нажмите на смену, чтобы изменить её</span></div>'
+ const matches=data.people.filter(e=>selected().includes(e.team)&&e.name.toLowerCase().includes(rosterSearch.trim().toLowerCase()))
+ if(!matches.length)return html+'<div class="scroll empty">'+(rosterSearch?'Совпадений нет. Измените запрос.':'В отделе пока нет сотрудников. '+btn('person','Добавить сотрудника','plus'))+'</div>'
  const cols=mode?ds:seq(24).map(()=>date)
- html+='<div class="scroll"><table class="cal '+['day','week','month'][mode]+'" style="min-width:'+(mode===2?234+ds.length*107:mode?1060:1310)+'px"><thead><tr><th>Сотрудники · '+data.people.filter(e=>selected().includes(e.team)).length+'</th>'
+ html+='<div class="scroll"><table class="cal '+['day','week','month'][mode]+'" style="min-width:'+(mode===2?270+ds.length*121:mode?1100:1380)+'px"><thead><tr><th>Сотрудники · '+matches.length+'</th>'
  html+=cols.map((d,i)=>{
    const m=stats(d)
    const head=mode?fmt(d,{weekday:'short'})+' <b>'+Number(d.slice(8))+'</b>'+flags(Math.max(...m.deficit),Math.max(...m.excess)):time(16+i)+flags(s.deficit[i],s.excess[i])
-   return '<th class="'+(mode&&d===date?'active':'')+'">'+btn('day:'+d,head,'','plain','Открыть покрытие')+'</th>'
+   return '<th class="'+(mode&&d===date?'active':'')+'">'+btn('day:'+d,head,'','plain','Покрытие за '+fmt(d)+'. Красным показана нехватка, зелёным — избыток. Нажмите для детализации.')+'</th>'
  }).join('')+'</tr></thead><tbody>'
  for(const t of selected()){
-  const idx=teams.indexOf(t),es=data.people.filter(e=>e.team===t)
-  html+='<tr class="team"><td><div class="group">'+btn('collapse:'+idx,esc(t),collapsed.has(t)?'right':'down','plain')+'<span>'+es.length+'</span>'+btn('bulk:'+idx,'','edit','plain','Изменить график отдела')+'</div></td><td colspan="'+cols.length+'"></td></tr>'
+  const idx=teams.indexOf(t),es=matches.filter(e=>e.team===t)
+  if(!es.length)continue
+  html+='<tr class="team"><td><div class="group">'+btn('collapse:'+idx,esc(t),collapsed.has(t)?'right':'down','plain',t+' · Свернуть или развернуть отдел')+'<span>'+es.length+'</span>'+btn('bulk:'+idx,'График отдела','edit','plain bulk','Изменить график всего отдела, включая скрытых поиском сотрудников')+'</div></td><td colspan="'+cols.length+'"></td></tr>'
   if(!collapsed.has(t))html+=es.map(e=>'<tr><td>'+person(e,'schedule')+'</td>'+cols.map((d,i)=>cell(e,d,i)).join('')+'</tr>').join('')
  }
  return html+'</tbody></table></div>'
@@ -98,13 +116,13 @@ function profile(s){
  const scale=88/Math.max(1,...s.need,...s.actual)
  const bars=seq(24).map(i=>{
   const hint=time(i+16)+' · нужно '+s.need[i]+' · на линии '+s.actual[i]+' · дефицит '+s.deficit[i]+' · избыток '+s.excess[i]
-  return '<button type="button" class="pair" data-a="slot:'+i+'" title="'+hint+'"><i style="height:'+s.need[i]*scale+'px"></i><i style="height:'+s.actual[i]*scale+'px;background:'+(s.deficit[i]?'#e8747a':'#24b396')+'"></i><small>'+(i%2?'':time(i+16))+'</small></button>'
+  return '<button type="button" class="pair" data-a="slot:'+i+'" data-tip="'+esc(hint)+'" aria-label="'+esc(hint)+'"><i style="height:'+s.need[i]*scale+'px"></i><i style="height:'+s.actual[i]*scale+'px;background:'+(s.deficit[i]?'#e8747a':'#24b396')+'"></i><small>'+(i%2?'':time(i+16))+'</small></button>'
  }).join('')
  return '<div class="profileChart"><div class="legend"><span><i style="--c:#7777ee"></i>Потребность</span><span><i style="--c:#24b396"></i>На линии</span><span><i style="--c:#e8747a"></i>На линии при дефиците</span></div><div class="pairs">'+bars+'</div></div>'
 }
 function coverage(s){
  const old=state.previous&&stats(date,state.previous.result)
- let h='<div class="bar toolbar"><div class="row">'+dateInput()+filter()+'</div><div class="row">'+btn('only',only?'Все интервалы':'Только дефицит')+btn('load','Изменить нагрузку','edit')+'</div></div>'
+ let h='<div class="bar toolbar"><div><h2>Покрытие по получасам</h2><small>Нажмите на столбец, чтобы найти интервал в таблице</small></div>'+btn('only',only?'Показать все интервалы':'Только дефицит',only?'close':'alert',only?'primary':'')+'</div>'
  if(old)h+='<div class="strip">Расчёт №'+state.previous.version+' → №'+state.version+' &nbsp; · &nbsp; Покрытие '+old.rate+'% → '+s.rate+'% &nbsp; · &nbsp; Дефицит '+sum(old.deficit)/2+' → '+sum(s.deficit)/2+' чел.·ч &nbsp; · &nbsp; Избыток '+sum(old.excess)/2+' → '+sum(s.excess)/2+' чел.·ч</div>'
  h+=profile(s)
  const ids=seq(24).filter(i=>!only||s.deficit[i])
@@ -113,13 +131,15 @@ function coverage(s){
 }
 function employees(){
  const list=data.people.filter(e=>selected().includes(e.team)&&e.name.toLowerCase().includes(query.toLowerCase()))
- return '<div class="bar toolbar"><div class="row"><input id="search" placeholder="Поиск по ФИО" value="'+esc(query)+'">'+filter()+dateInput()+'</div>'+btn('teams','Отделы','users')+'</div><div class="scroll"><table><thead><tr><th>Сотрудники · '+list.length+'</th><th>Отдел</th><th>Ставка, ₽/ч</th><th>Доступность</th><th>'+fmt(date)+'</th><th>План / факт, ч</th><th></th></tr></thead><tbody>'+list.map(e=>{
+ return '<div class="bar toolbar"><div class="row"><input id="search" placeholder="Поиск по ФИО" value="'+esc(query)+'">'+'</div><small>Нажмите на имя, чтобы открыть карточку сотрудника</small></div><div class="scroll"><table><thead><tr><th>Сотрудники · '+list.length+'</th><th>Отдел</th><th>Ставка, ₽/ч</th><th>Доступность</th><th>'+fmt(date)+'</th><th>План / факт, ч</th><th></th></tr></thead><tbody>'+list.map(e=>{
  const v=state.result[e.team][date].shifts[e.id]
  return '<tr><td>'+person(e)+'</td><td>'+esc(e.team)+'</td><td>'+(e.rate??'—')+'</td><td>'+(e.active===false?'Неактивен':time(e.start)+'–'+time(e.end))+'</td><td>'+btn('shift:'+e.id+':'+date,shiftLabel(v),'','chip '+v.status)+'</td><td>'+hours(v)+' / '+(e.days[date]?.fact??'—')+'</td><td>'+btn('schedule:'+e.id,'График','cal','plain')+'</td></tr>'
  }).join('')+'</tbody></table></div>'
 }
 const hours=v=>v.status==='work'?(v.end-v.start-v.resume+v.break)/2:0
+let rosterSearch=''
 function render(){
+ hideTip()
  data=state.data
  teams=Object.keys(data.forecast)
  dates=Object.keys(data.forecast[teams[0]]).sort()
@@ -127,8 +147,11 @@ function render(){
  if(!teams.includes(team))team=''
  const s=stats(date)
  $('nav').innerHTML=['График','Покрытие','Сотрудники'].map((l,i)=>btn('page:'+i,l,['cal','chart','users'][i],page===i?'on':'')).join('')
- $('main').innerHTML='<div class="bar"><div class="title"><h1>'+titles[page]+'</h1><span class="version">Расчёт №'+state.version+'</span></div><div class="actions">'+btn('import','Импорт','upload')+btn('export','Экспорт','download')+(page===2?btn('person','Сотрудник','plus','primary'):btn('plan','Автопланирование','spark','primary'))+'</div></div>'+(page===2?'<br>':cards(s))+'<section class="panel">'+[calendar,coverage,employees][page](s)+'</section>'
- if(page===0&&mode===2)$('.scroll').scrollLeft=Math.max(0,range().indexOf(date)*107-300)
+ const actions=btn('import','Импорт','upload','','Загрузить книгу Excel или исходный JSON')+btn('export','Экспорт','download','','Скачать CSV для Excel или JSON')+
+  (page===2?btn('person','Добавить сотрудника','plus','primary'):btn('plan','Рассчитать график','spark','primary','Настроить автопланирование смен и перерывов'))
+ $('main').innerHTML='<div class="bar heading"><div class="title"><h1>'+titles[page]+'</h1><span class="version">Расчёт №'+state.version+'</span></div><div class="actions">'+actions+'</div></div>'+
+  filters()+(page===2?'':cards(s))+'<section class="panel">'+[calendar,coverage,employees][page](s)+'</section>'
+ if(page===0&&mode===2)$('.scroll').scrollLeft=Math.max(0,range().indexOf(date)*121-300)
 }
 
 function toast(msg){
@@ -152,6 +175,7 @@ async function save(next){
  toast('Сохранено · Расчёт №'+state.version+' · Сравнение в разделе «Покрытие»')
 }
 function modal(title,content,submit,caption='Сохранить'){
+ hideTip()
  dialog.innerHTML='<div class="bar"><h2>'+esc(title)+'</h2>'+btn('close','','close','plain','Закрыть')+'</div><form>'+content+'<div role="alert" class="error"></div>'+(submit?'<footer>'+btn('close','Отмена')+'<button class="primary">'+caption+'</button></footer>':'')+'</form>'
  if(!dialog.open)dialog.showModal()
  dialog.scrollTop=0
@@ -285,20 +309,94 @@ function importBox(){
  },'Импортировать')
 }
 
-function download(kind){
+function guide(){
+ modal('Как пользоваться «Сменой»',
+  '<div class="guide">'+[
+   ['Хватает ли людей?', 'Выберите отдел и дату над показателями. «Показать дефицит» откроет интервалы, где не хватает операторов. Поиск по ФИО меняет только видимые строки календаря.'],
+   ['Как изменить смену?', 'Нажмите ячейку сотрудника, задайте статус и период, затем сохраните. Нажмите на имя, чтобы открыть личный график. «График отдела» меняет сразу несколько смен.'],
+   ['Как составить график автоматически?', 'В ячейке выберите «Автопланирование» и укажите доступные часы. В «Рассчитать график» задайте длительность смены и перерыва. Выходные, отпуска и больничные сохранятся.'],
+   ['Как сравнить сценарии?', 'В «Изменить прогноз звонков» измените число звонков по часам или коэффициент. После сохранения на вкладке «Покрытие» появится сравнение с прошлым расчётом.'],
+   ['Как получить файл для Excel?', 'Нажмите «Экспорт», выберите период и CSV у нужного отчёта. Через «Импорт» можно загрузить исходный XLSX или JSON.']
+  ].map(([title,desc],i)=>'<section><b>'+(i+1)+'. '+title+'</b><p>'+desc+'</p></section>').join('')+'</div>'+btn('close','Понятно','','primary'))
+}
+let tipTarget
+function hideTip(){
+ $('#tip').hidden=true
+ tipTarget=null
+}
+function showTip(ev){
+ const el=ev.target.closest('[data-tip]')
+ if(!el||dialog.open)return hideTip()
+ if(el===tipTarget)return
+ tipTarget=el
+ const tip=$('#tip')
+ tip.textContent=el.dataset.tip
+ tip.hidden=false
+ const box=el.getBoundingClientRect()
+ const left=Math.max(8,Math.min(innerWidth-tip.offsetWidth-8,box.left+(box.width-tip.offsetWidth)/2))
+ const top=box.top>tip.offsetHeight+14?box.top-tip.offsetHeight-8:box.bottom+8
+ tip.style.left=left+'px'
+ tip.style.top=Math.max(8,Math.min(innerHeight-tip.offsetHeight-8,top))+'px'
+}
+document.addEventListener('pointerover',ev=>{if(ev.pointerType!=='touch')showTip(ev)})
+document.addEventListener('pointerout',ev=>{if(tipTarget&&!tipTarget.contains(ev.relatedTarget))hideTip()})
+document.addEventListener('focusin',showTip)
+document.addEventListener('focusout',hideTip)
+document.addEventListener('scroll',hideTip,true)
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape')hideTip()})
+
+const columns={
+ schedule:{team:'Отдел',date:'Дата',id:'ID',name:'ФИО',status:'Статус',start:'Начало смены',end:'Конец смены',breakStart:'Начало перерыва',breakEnd:'Конец перерыва',hours:'План, ч',fact:'Факт, ч'},
+ coverage:{team:'Отдел',date:'Дата',start:'Начало',end:'Конец',callsPerHour:'Звонки за час',need:'Потребность',actual:'На линии',deficit:'Дефицит',excess:'Избыток',percent:'Покрытие, %'}
+}
+function csvCell(value){
+ if(value==null)return ''
+ if(typeof value==='number')return String(value).replace('.',',')
+ const text=String(value)
+ // Escape quotes and prevent Excel from evaluating imported names as formulas.
+ return '"'+(/^\s*[=+@-]/.test(text)?"'":'')+text.replaceAll('"','""')+'"'
+}
+function csvReport(kind,rows){
+ const fields=Object.keys(columns[kind])
+ const line=values=>values.map(csvCell).join(';')
+ return '\uFEFF'+[line(['Расчёт',...Object.values(columns[kind])]),
+  ...rows.map(row=>line([state.version,...fields.map(k=>row[k])]))].join('\r\n')+'\r\n'
+}
+function exportBox(){
+ const ds=page===0?range():[date]
+ const caption=arr=>arr[0]===arr.at(-1)?arr[0]:arr[0]+' — '+arr.at(-1)
+ modal('Экспорт · расчёт №'+state.version,
+  '<p>'+esc(team||'Все отделы')+' · Отчёты включают все строки выбранных отделов, независимо от поиска и фильтра дефицита.</p>'+
+  select('Период отчётов','period',opt('all','Весь период · '+caption(dates),'all')+
+   (ds.length>1?opt('view','На экране · '+caption(ds)):'')+opt('day','Выбранный день · '+date))+
+  ['schedule','coverage'].map(k=>'<div class="report"><b>'+(k==='schedule'?'График смен':'Покрытие по получасам')+'</b>'+
+    btn('download:'+k+':csv','CSV','download','primary')+btn('download:'+k,'JSON','','')+'</div>').join('')+
+  '<p>CSV для Excel · UTF-8, разделитель — точка с запятой.</p><hr>'+
+  btn('download:input','Исходные данные · JSON','download')+'<p>Для повторного импорта. Все отделы и даты.</p>')
+}
+function download(kind,format='json'){
+ const period=$('[name=period]')?.value
+ const scopeDays=period==='day'?[date]:period==='view'?range():dates
  const rows=[]
- for(const t of selected())for(const d of dates){
- const s=state.result[t][d]
- if(kind==='coverage')for(let i=0;i<24;i++)rows.push({team:t,date:d,start:time(i+16),end:time(i+17),callsPerHour:data.forecast[t][d][i>>1],need:s.need[i],actual:s.actual[i],deficit:s.deficit[i],excess:s.excess[i]})
- if(kind==='schedule')for(const e of data.people.filter(e=>e.team===t)){
- const v=s.shifts[e.id]
- rows.push({team:t,date:d,id:e.id,name:e.name,status:labels[v.status],start:v.start==null?null:time(v.start),end:v.end==null?null:time(v.end),breakStart:v.break==null?null:time(v.break),breakEnd:v.resume==null?null:time(v.resume),hours:hours(v),fact:e.days[d]?.fact??null})
+ for(const t of selected())for(const d of scopeDays){
+  const s=state.result[t][d]
+  if(kind==='coverage')for(let i=0;i<24;i++)rows.push({
+   team:t,date:d,start:time(i+16),end:time(i+17),callsPerHour:data.forecast[t][d][i>>1],
+   need:s.need[i],actual:s.actual[i],deficit:s.deficit[i],excess:s.excess[i],
+   percent:s.need[i]?Math.round(100-100*s.deficit[i]/s.need[i]):100
+  })
+  if(kind==='schedule')for(const e of data.people.filter(e=>e.team===t)){
+   const v=s.shifts[e.id]
+   rows.push({team:t,date:d,id:e.id,name:e.name,status:labels[v.status],start:v.start==null?null:time(v.start),end:v.end==null?null:time(v.end),breakStart:v.break==null?null:time(v.break),breakEnd:v.resume==null?null:time(v.resume),hours:hours(v),fact:e.days[d]?.fact??null})
+  }
  }
- }
- const blob=new Blob([JSON.stringify(kind==='input'?data:{version:state.version,rows},null,2)],{type:'application/json'})
+ const csv=format==='csv'
+ const content=csv?csvReport(kind,rows):JSON.stringify(kind==='input'?data:{version:state.version,rows},null,2)
+ const blob=new Blob([content],{type:csv?'text/csv;charset=utf-8':'application/json'})
  const a=document.createElement('a')
  a.href=URL.createObjectURL(blob)
- a.download=kind+'-v'+state.version+'.json'
+ const suffix=kind==='input'?'':'-'+scopeDays[0]+'_'+scopeDays.at(-1)
+ a.download=kind+suffix+'-v'+state.version+'.'+format
  a.click()
  setTimeout(()=>URL.revokeObjectURL(a.href),1000)
 }
@@ -310,15 +408,19 @@ document.addEventListener('change',ev=>{
  render()
 })
 document.addEventListener('input',ev=>{
- if(ev.target.id==='search'){
- query=ev.target.value
+ const id=ev.target.id
+ if(id==='search'||id==='rosterSearch'){
+ if(id==='search')query=ev.target.value
+ else rosterSearch=ev.target.value
  const cursor=ev.target.selectionStart
  render()
- $('#search').focus()
- $('#search').setSelectionRange(cursor,cursor)
+ $('#'+id).focus()
+ $('#'+id).setSelectionRange(cursor,cursor)
  }
 })
 document.addEventListener('click',ev=>{
+ if(!state)return
+ hideTip()
  const target=ev.target.closest('[data-a]')
  if(!target)return
  const [a,k,d]=target.dataset.a.split(':')
@@ -335,7 +437,8 @@ document.addEventListener('click',ev=>{
  }
  case 'only':only=!only;break
  case 'collapse':collapsed.has(teams[k])?collapsed.delete(teams[k]):collapsed.add(teams[k]);break
- case 'pick':return $('#date').showPicker()
+ case 'gaps':page=1;only=true;break
+ case 'help':return guide()
  case 'prev':case 'next':{
  const ds=range(),prev=a==='prev'
  const next=dates[dates.indexOf(prev?ds[0]:ds.at(-1))+(prev?-1:1)]
@@ -352,8 +455,8 @@ document.addEventListener('click',ev=>{
  case 'plan':return planning()
  case 'delete':return modal('Удалить сотрудника?','<p>'+esc(e.name)+' и все назначения будут удалены.</p>',(_,x)=>{x.people=x.people.filter(p=>p.id!==k);return save(x)},'Удалить')
  case 'import':return importBox()
- case 'export':return modal('Экспорт · расчёт №'+state.version,'<p>'+esc(team||'Все отделы')+' · '+fmt(dates[0])+' – '+fmt(dates.at(-1))+' · весь период по отделам</p>'+btn('download:schedule','Расписание · JSON','download')+btn('download:coverage','Покрытие · JSON','download')+btn('download:input','Исходные данные всех отделов · JSON','download'))
- case 'download':return download(k)
+ case 'export':return exportBox()
+ case 'download':return download(k,d)
  }
  render()
 })
