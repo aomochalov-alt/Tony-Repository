@@ -202,3 +202,11 @@ hr{border:0;border-top:1px solid var(--line);margin:0}
  .report{font-size:13px}
  .segment button{padding:0 11px}
 }
+.balance{display:flex;align-items:center;gap:6px 18px;flex-wrap:wrap;background:#f4f6ff;padding:8px 20px;font-size:13px;color:#425271;border-top:1px solid var(--line)}
+.balance b,.balance button{color:#393fb3;font-weight:600}
+.balance span{white-space:nowrap}
+.balance button{margin-left:auto;height:30px;flex-direction:row-reverse}
+.guide{font-size:14px;line-height:1.55;margin:15px 0;overflow-wrap:anywhere}
+.guide button{display:flex;margin-top:10px;color:#393fb3}
+.proposal{padding:10px;background:#eef0ff;color:#333d98}
+@media(max-width:760px){.balance{padding:10px 12px}.balance button{margin:0}.notice .row{white-space:normal}}

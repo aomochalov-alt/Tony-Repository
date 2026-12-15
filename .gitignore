@@ -4,3 +4,5 @@ state.json
 state.tmp
 wfm-practice-data.xlsx
 ui-test-*/
+
+.smena.lock

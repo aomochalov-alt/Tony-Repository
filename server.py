@@ -48,13 +48,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path=self.path.split('?')[0]
+        if path=='/api/demo':
+            return self.reply(read_book(example()))
         if path=='/api/state':
             return self.reply(self.server.state)
         name='index.html' if path=='/' else path[1:]
         if name=='template.xlsx':
             return self.reply(example(),kind=mimetypes.guess_type(name)[0])
         if name in ['index.html','app.js','style.css']:
-            return self.reply((ROOT/name).read_bytes(),kind=mimetypes.guess_type(name)[0])
+            return self.reply((ROOT/name).read_bytes(),kind={'index.html':'text/html','app.js':'text/javascript','style.css':'text/css'}[name])
         self.send_error(404)
 
     def do_POST(self):
