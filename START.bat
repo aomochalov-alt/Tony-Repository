@@ -2,7 +2,7 @@
 setlocal EnableExtensions DisableDelayedExpansion
 chcp 65001 >nul
 pushd "%~dp0" || goto folder
-echo Смена WFM - запуск из папки приложения...
+echo Планировщик людей - запуск из папки приложения...
 if not exist "runtime\python.exe" goto incomplete
 if not exist "runtime\python314.dll" goto incomplete
 if not exist "runtime\python314.zip" goto incomplete

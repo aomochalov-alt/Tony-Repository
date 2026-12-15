@@ -145,6 +145,21 @@ proc.stdout.once('data',async buf=>{
   assert.equal(run('state.baseline'),undefined)
   assert.equal(run('data.people.length'),50)
   assert.equal(run("stats(date,state.result,['Отдел А']).rate"),98.8)
+  events.change({target:{id:'team',value:'Отдел А'}})
+  events.change({target:{id:'date',value:'2026-12-01'}})
+  assert.equal(run('stats(date).rate'),98.9)
+  click('analysis')
+  assert.match(elements.dialog.innerHTML,/Восток Артур/)
+  const suggestionId=elements.dialog.innerHTML.match(/data-a="suggest:([^"]+)"/)[1]
+  click('suggest:'+suggestionId)
+  const shift=run('state.result[team][date].shifts['+JSON.stringify(suggestionId)+']')
+  const transfer={d0:'2026-12-01',d1:'2026-12-01',status:'work',start:shift.start,end:shift.end,b:28,c:30,fact:''}
+  await submit(transfer,'preview')
+  assert.match(elements['#impact'].innerHTML,/100%/)
+  assert.equal(run('stats(date).rate'),98.9)
+  await submit(transfer)
+  assert.equal(run('stats(date).rate'),100)
+  assert.equal(run('sum(stats(date).deficit)'),0)
   console.log('UI logic, HTTP, CSV and JSON checks passed')
 
  }finally{
