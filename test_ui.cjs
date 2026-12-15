@@ -22,8 +22,8 @@ proc.stdout.once('data',async buf=>{
  })
  const run=code=>vm.runInContext(code,ctx)
  const click=a=>events.click({target:{closest:()=>({dataset:{a}})}})
- const submit=async fields=>{
-  await elements.form.onsubmit({target:fields,preventDefault(){}})
+ const submit=async (fields,value)=>{
+  await elements.form.onsubmit({submitter:{value},target:fields,preventDefault(){}})
   assert.ok(!elements['.error']?.textContent,elements['.error']?.textContent)
  }
  try{
@@ -44,6 +44,16 @@ proc.stdout.once('data',async buf=>{
    click('mode:'+mode)
    assert.equal(elements.main.innerHTML.match(/data-a="shift:/g).length,count*50)
   }
+  assert.match(elements.main.innerHTML,/1237px/)
+  click('daily:2026-12-15')
+  assert.match(elements.main.innerHTML,/Требуется/)
+  assert.match(elements.main.innerHTML,/На линии/)
+  click('roster')
+  assert.match(elements.dialog.innerHTML,/На сменах/)
+  click('close')
+  click('pin')
+  await submit({})
+  assert.equal(run('state.baseline.version'),1)
   click('day:2026-12-15')
   assert.match(elements.main.innerHTML,/08:00 – 08:30/)
   click('load')
@@ -58,6 +68,9 @@ proc.stdout.once('data',async buf=>{
   click('schedule:'+id)
   click('shift:'+id+':2026-12-15')
   const dates={d0:'2026-12-15',d1:'2026-12-15'}
+  await submit({...dates,status:'sick',fact:'0'},'preview')
+  assert.match(elements['#impact'].innerHTML,/до и после/)
+  assert.equal((await (await fetch(base+'/api/state')).json()).version,3)
   await submit({...dates,status:'sick',fact:'0'})
   click('page:0')
   click('bulk:0')
@@ -68,6 +81,10 @@ proc.stdout.once('data',async buf=>{
   for(const k of ['coverage','schedule','input'])click('download:'+k)
   const [coverage,schedule,input]=await Promise.all(exports.map(async b=>JSON.parse(await b.text())))
   assert.equal(coverage.version,6)
+  assert.match(elements.main.innerHTML,/Исходный №1 → текущий №6/)
+  click('changes')
+  assert.match(elements.dialog.innerHTML,/Больничный/)
+  click('export')
   assert.equal(schedule.rows.length,51*35)
   assert.equal(coverage.rows.length,3*35*24)
   assert.equal(input.people.at(-1).rate,0)
@@ -125,6 +142,7 @@ proc.stdout.once('data',async buf=>{
   click('demo')
   assert.match(elements.dialog.innerHTML,/будут заменены/)
   await submit({})
+  assert.equal(run('state.baseline'),undefined)
   assert.equal(run('data.people.length'),50)
   assert.equal(run("stats(date,state.result,['Отдел А']).rate"),98.8)
   console.log('UI logic, HTTP, CSV and JSON checks passed')

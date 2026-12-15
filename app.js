@@ -39,25 +39,83 @@ function stats(d,source=state.result,ts=selected()){
  return s
 }
 const local=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:1})
+function compare(s){
+ const base=state.baseline
+ if(!base)return ''
+ const initial=stats(date,base.result)
+ const missing=!team&&Object.keys(base.result).length!==teams.length
+ const summary=missing||!initial?'Состав отделов или дата не совпадают. Выберите общий отдел и дату.':
+  'Обеспеченность '+local(initial.rate)+'% → '+local(s.rate)+'% · Нехватка '+local(sum(initial.deficit)/2)+' → '+local(sum(s.deficit)/2)+' чел.·ч · Избыток '+local(sum(initial.excess)/2)+' → '+local(sum(s.excess)/2)+' чел.·ч · На сменах '+initial.n+' → '+s.n
+ return '<div class="baseline"><b>Исходный №'+base.version+' → текущий №'+state.version+'</b> '+summary+(missing||!initial?'':btn('changes','Изменения смен','right','plain'))+'</div>'
+}
+function changes(){
+ const base=state.baseline
+ const names=new Map(data.people.map(e=>[e.id,e.name]))
+ const label=v=>v?shiftLabel(v)+(v.status==='work'?' · перерыв '+time(v.break)+'–'+time(v.resume):''):'Вне отдела'
+ const rows=selected().map(t=>{
+  const before=base.result[t][date].shifts,now=state.result[t][date].shifts
+  const lines=[]
+  for(const id of new Set([...Object.keys(before),...Object.keys(now)])){
+   const a=label(before[id]),b=label(now[id])
+   if(a!==b)lines.push('<section><b>'+esc(names.get(id)||base.names[id])+'</b><p>'+a+' → '+b+'</p></section>')
+  }
+  return '<h3>'+esc(t)+'</h3>'+(lines.join('')||'<p>Смены не изменились.</p>')
+ }).join('')
+ modal('Изменения смен · '+fmt(date),'<p>Исходный №'+base.version+' → текущий №'+state.version+'</p><div class="guide">'+rows+'</div>')
+}
+function pin(){
+ const base=state.baseline
+ modal('Зафиксировать исходный график?', '<p>Расчёт №'+state.version+' сохранится для сравнения по всем отделам и датам, в том числе после перезапуска. Смены останутся прежними.</p>'+
+ (base?'<p>Это заменит исходный график №'+base.version+'.</p>':''),async ()=>{
+   state=await request('baseline',JSON.stringify({version:state.version,expected:base?.version}))
+   dialog.close()
+   render()
+   toast('Исходный график №'+state.version+' сохранён')
+ },base?'Заменить исходный график':'Зафиксировать')
+}
+function blocks(values){
+ const out=[]
+ for(let i=0;i<24;i++){
+  if(!values[i])continue
+  const start=i
+  while(i<23&&values[i+1]===values[start])i++
+  out.push(time(start+16)+'–'+time(i+17)+' · '+values[start]+' чел.')
+ }
+ return out
+}
+function roster(){
+ const rows=selected().map(t=>{
+  const list=data.people.filter(e=>e.team===t&&state.result[t][date].shifts[e.id].status==='work')
+  return '<h3>'+esc(t)+' · '+list.length+'</h3>'+list.map(e=>{
+   const v=state.result[t][date].shifts[e.id]
+   return '<div class="worker">'+btn('shift:'+e.id+':'+date,esc(e.name),'edit','plain')+'<span>'+shiftLabel(v)+' · перерыв '+time(v.break)+'–'+time(v.resume)+'</span></div>'
+  }).join('')
+ }).join('')
+ modal('На сменах · '+fmt(date),'<p>Нажмите на сотрудника, чтобы изменить смену или оформить отсутствие.</p>'+rows)
+}
 function cards(s){
- const peak=Math.max(...s.need), i=s.need.indexOf(peak)
- const worst=Math.max(...s.deficit), w=s.deficit.indexOf(worst)
+ const worst=Math.max(...s.deficit), gaps=blocks(s.deficit)
  const shortage=s.deficit.filter(Boolean).length
- const rangeText=i=>time(i+16)+'–'+time(i+17)
+ const staff=data.people.filter(e=>selected().includes(e.team)&&e.active!==false).length
+ const noDemand=!sum(s.need)
+ const headline=noDemand?'Нет нагрузки. Проверьте прогноз звонков':worst?'Не хватает до '+worst+' чел.':'На все интервалы хватает сотрудников'
  const items=[
-  ['Покрытие',local(s.rate)+'%',s.n+' чел. на сменах','check','#078664',
-   'Доля потребности, закрытая за день. Лишние сотрудники одного отдела не компенсируют нехватку в другом.'],
-  ['На линии / нужно',s.actual[i]+' <em>/ '+peak+'</em>',peak?'В пик спроса, '+rangeText(i):'08:00–08:30 · спроса нет','users','#5053d8',
-   'По графику вне перерыва / требуются в первый интервал максимального спроса. Откройте детализацию по получасам.'],
-  ['Дефицит',local(sum(s.deficit)/2)+' <em>чел.·ч</em>',shortage+' из 24 интервалов','alert','#c43649',
-   'Сумма недостающих человеко-часов. Например, два оператора в течение получаса дают один человеко-час дефицита.'],
-  ['Избыток',local(sum(s.excess)/2)+' <em>чел.·ч</em>',s.excess.filter(Boolean).length+' из 24 интервалов','clock','#087e91',
-   'Суммарное время сверх потребности. При планировании проверьте возможность переноса перерывов на эти интервалы.']
+  ['Обеспеченность',noDemand?'—':local(s.rate)+'%',noDemand?'Нет потребности':'За выбранный день','chart','#087e91','page:1','Доля потребности, закрытая по плану за день.'],
+  ['Макс. нехватка',worst+' <em>чел.</em>',worst?'За день '+local(sum(s.deficit)/2)+' чел.·ч':'Все интервалы закрыты','alert',worst?'#be3943':'#078664',worst?'gaps':'page:1','Максимум недостающих операторов за один получас.'],
+  ['Время нехватки',local(shortage/2)+' <em>ч</em>',shortage+' из 24 интервалов','clock','#866024',worst?'gaps':'page:1','Время, когда не хватает хотя бы одного человека.'],
+  ['На сменах',s.n+' <em>из '+staff+'</em>','Кто работает →','users','#5053d8','roster','Все сотрудники со сменой в этот день из числа активных.']
  ]
- const cards=items.map(([label,value,detail,ic,c,hint],j)=>
-  '<button class="metric" style="--c:'+c+'" data-a="'+(j===2&&shortage?'gaps':'page:1')+'"'+hintAttr(hint)+'><span class="symbol">'+icon(ic)+'</span><span class="metricText">'+label+'<b>'+value+'</b><small>'+detail+'</small></span></button>').join('')
- const summary=worst?'Не хватает до <b>'+worst+' чел.</b> в '+rangeText(w)+' · '+fmt(date):'На '+fmt(date)+' все интервалы обеспечены'
- return '<section class="summary"><div class="metrics">'+cards+'</div>'+balance(s)+'<div class="bar notice '+(worst?'warn':'ok')+'"><div class="row">'+icon(worst?'alert':'check')+'<span>'+summary+'</span></div>'+btn(page===1?'page:0':worst?'gaps':'page:1',page===1?'Перейти к графику':worst?'Показать дефицит':'Подробнее о покрытии','right','plain')+'</div></section>'
+ const tiles=items.map(([l,v,d,ic,c,a,h])=>'<button class="metric" style="--c:'+c+'" data-a="'+a+'"'+hintAttr(h)+'><span class="symbol">'+icon(ic)+'</span><span class="metricText">'+l+'<b>'+v+'</b><small>'+d+'</small></span></button>').join('')
+ const peak=gaps.find(x=>x.endsWith('· '+worst+' чел.'))
+ const line=peak?'Максимум в '+peak.split(' · ')[0]+(gaps.length>1?' · ещё периодов нехватки '+(gaps.length-1):''):''
+ const proposal=worst&&selected().map(t=>({t,option:breakOption(state.result[t][date])})).find(x=>x.option)
+ const action=worst?'Варианты решения':'Разобрать баланс'
+ return '<section class="summary"><div class="bar notice '+(worst||noDemand?'warn':'ok')+'"><div><b>'+fmt(date)+' · '+esc(team||'Все отделы')+' · '+headline+'</b><div>'+line+'</div></div><div class="row">'+
+ (page===0?btn(worst?'gaps':'page:1',worst?'Показать дефицит':'Подробнее о покрытии','chart','plain'):btn('daily','Открыть день','cal','plain'))+
+ btn('analysis',action,'right','plain')+'</div></div><div class="metrics">'+tiles+'</div>'+
+ (proposal?'<div class="advice">'+btn('analysis',esc(proposal.t)+' · Проверить перенос перерыва · нехватка может уменьшиться на '+local(proposal.option.gain/2)+' чел.·ч','spark','plain')+'</div>':'')+
+ '<div class="bar facts"><span>Избыток '+local(sum(s.excess)/2)+' чел.·ч · Нехватка '+local(sum(s.deficit)/2)+' чел.·ч</span>'+
+ btn('pin',state.baseline?'Заменить исходный №'+state.baseline.version:'Зафиксировать исходный график','cal','plain')+'</div>'+compare(s)+'</section>'
 }
 function filters(){
  return '<div class="bar filters"><div class="row"><label>Отдел '+filter()+'</label><label>Дата '+dateInput()+'</label></div>'+
@@ -83,24 +141,36 @@ function cell(e,d,i){
  const auto=(!e.days[d]||e.days[d].status==='auto')&&e.active!==false
  if(auto)hint+=' · Выбрано автоматически'
  hint+=' · Нажмите для изменения'
+ if(mode===2)l=c==='work'?local(hours(v)):({off:'В',sick:'Б',vacation:'О'})[c]
  if(mode===0){
    const t=i+16
    if(c==='work')c=t<v.start||t>=v.end?'':t>=v.break&&t<v.resume?'pause':'work'
    l=c==='work'||!c?'':c==='pause'?'Ⅱ':labels[c][0]
  }
- return '<td class="'+(mode&&d===date?'active':'')+'">'+btn('shift:'+e.id+':'+d,l,'','chip '+c+(auto&&mode&&c==='work'?' assigned':''),hint)+'</td>'
+ return '<td class="'+(mode&&d===date?'active':'')+'">'+btn('shift:'+e.id+':'+d,l,'','chip '+c+(auto&&mode===1&&c==='work'?' assigned':''),hint)+'</td>'
 }
 function calendar(s){
  const ds=range(),first=ds[0],last=ds.at(-1)
  const period=mode===0?fmt(date)+' '+date.slice(0,4):mode===2?fmt(date,{month:'long',year:'numeric'}): (first.slice(5,7)===last.slice(5,7)?+first.slice(-2):fmt(first))+' – '+fmt(last)+' '+last.slice(0,4)
  let html='<div class="bar toolbar"><div class="row">'+btn('prev','','left','square','Предыдущий период')+'<h2 class="period">'+period+'</h2>'+btn('next','','right','square','Следующий период')+'</div><div class="row"><input type="search" id="rosterSearch" aria-label="Поиск по календарю" placeholder="Найти сотрудника" value="'+esc(rosterSearch)+'"><div class="segment">'+['День','Неделя','Месяц'].map((l,i)=>btn('mode:'+i,l,'',mode===i?'on':'')).join('')+'</div></div></div>'
- html+='<div class="legend">'+Object.keys(labels).slice(0,4).map(k=>'<span><i class="'+k+'"></i>'+labels[k]+'</span>').join('')+(mode?'<span>• Автосмена</span>':'<span>Ⅱ Перерыв</span>')+'<span class="bad">− Дефицит</span><span class="good">+ Избыток</span><span class="instruction">Нажмите на смену, чтобы изменить её</span></div>'
+ html+='<div class="legend">'+Object.keys(labels).slice(0,4).map(k=>'<span><i class="'+k+'"></i>'+labels[k]+'</span>').join('')+(mode===2?'<span>Число — часы без перерыва · В выходной · О отпуск · Б больничный</span>':mode?'<span>• Автосмена</span>':'<span>Ⅱ Перерыв</span>')+'<span class="bad">− Дефицит</span><span class="good">+ Избыток</span><span class="instruction">Нажмите на смену, чтобы изменить её</span></div>'
  const matches=data.people.filter(e=>selected().includes(e.team)&&e.name.toLowerCase().includes(rosterSearch.trim().toLowerCase()))
  if(!matches.length)return html+'<div class="scroll empty">'+(rosterSearch?'Совпадений нет. Измените запрос.':'В отделе пока нет сотрудников. '+btn('person','Добавить сотрудника','plus'))+'</div>'
  const cols=mode?ds:seq(24).map(()=>date)
- html+='<div class="scroll"><table class="cal '+['day','week','month'][mode]+'" style="min-width:'+(mode===2?270+ds.length*121:mode?1100:1380)+'px"><thead><tr><th>Сотрудники · '+matches.length+'</th>'
+ html+='<div class="scroll"><table class="cal '+['day','week','month'][mode]+'" style="min-width:'+(mode===2?245+ds.length*32:mode?1100:245+24*43)+'px"><thead><tr><th>Сотрудники · '+matches.length+(mode?'':'<div class="ticks"><span>Требуется</span><span>На линии</span><span class="red">Нехватка</span><span class="blue">Избыток</span></div>')+'</th>'
  html+=cols.map((d,i)=>{
-   const m=stats(d)
+   const m=mode?stats(d):s
+   const low=Math.max(...m.deficit),high=Math.max(...m.excess)
+   if(mode===2){
+    const tag=low?'−'+low:high?'+'+high:sum(m.need)?'✓':'·'
+    const note=fmt(d)+' · макс. нехватка '+low+' чел. · макс. избыток '+high+' чел. · Открыть день'
+    return '<th class="'+(d===date?'active':'')+'">'+btn('daily:'+d,fmt(d,{weekday:'short'})+'<b>'+Number(d.slice(8))+'</b><span class="'+(low?'red':high?'blue':'green')+'">'+tag+'</span>','','plain',note)+'</th>'
+   }
+   if(!mode){
+    const a=s.deficit[i],b=s.excess[i]
+    const note=slotLabel(i)+' · нужно '+s.need[i]+' · на линии '+s.actual[i]+' · не хватает '+a+' · избыток '+b
+    return '<th>'+btn('day:'+date,'<span>'+time(i+16)+'</span><span>'+s.need[i]+'</span><span>'+s.actual[i]+'</span><span class="red">'+(a?'−'+a:'·')+'</span><span class="blue">'+(b?'+'+b:'·')+'</span>','','plain ticks',note)+'</th>'
+   }
    const head=mode?fmt(d,{weekday:'short'})+' <b>'+Number(d.slice(8))+'</b>'+flags(Math.max(...m.deficit),Math.max(...m.excess)):time(16+i)+flags(s.deficit[i],s.excess[i])
    return '<th class="'+(mode&&d===date?'active':'')+'">'+btn('day:'+d,head,'','plain','Покрытие за '+fmt(d)+'. '+(mode?'Максимальная нехватка и максимальный избыток за день, в людях.':'Нехватка и избыток в этот получас, в людях.')+' Нажмите для детализации.')+'</th>'
  }).join('')+'</tr></thead><tbody>'
@@ -121,7 +191,7 @@ function profile(s){
  return '<div class="profileChart"><div class="legend"><span><i style="--c:#7777ee"></i>Потребность</span><span><i style="--c:#24b396"></i>На линии</span><span><i style="--c:#e8747a"></i>На линии при дефиците</span></div><div class="pairs">'+bars+'</div></div>'
 }
 function coverage(s){
- const old=state.previous&&stats(date,state.previous.result)
+ const old=state.previous&&(team||Object.keys(state.previous.result).length===teams.length)&&stats(date,state.previous.result)
  let h='<div class="bar toolbar"><div><h2>Покрытие по получасам</h2><small>Нажмите на столбец, чтобы найти интервал в таблице</small></div>'+btn('only',only?'Показать все интервалы':'Только дефицит',only?'close':'alert',only?'primary':'')+'</div>'
  if(old)h+='<div class="strip">Расчёт №'+state.previous.version+' → №'+state.version+' &nbsp; · &nbsp; Покрытие '+old.rate+'% → '+s.rate+'% &nbsp; · &nbsp; Дефицит '+sum(old.deficit)/2+' → '+sum(s.deficit)/2+' чел.·ч &nbsp; · &nbsp; Избыток '+sum(old.excess)/2+' → '+sum(s.excess)/2+' чел.·ч</div>'
  if(only&&!s.deficit.some(Boolean))h+='<div class="strip">На выбранную дату дефицита нет. Нажмите «Показать все интервалы», чтобы увидеть весь день.</div>'
@@ -152,7 +222,7 @@ function render(){
   (page===2?btn('person','Добавить сотрудника','plus','primary'):btn('plan','Рассчитать график','spark','primary','Настроить автопланирование смен и перерывов'))
  $('main').innerHTML='<div class="bar heading"><div class="title"><h1>'+titles[page]+'</h1><span class="version">Расчёт №'+state.version+'</span></div><div class="actions">'+actions+'</div></div>'+
   filters()+(page===2?'':cards(s))+'<section class="panel">'+[calendar,coverage,employees][page](s)+'</section>'
- if(page===0&&mode===2)$('.scroll').scrollLeft=Math.max(0,range().indexOf(date)*121-300)
+ if(page===0&&mode===2)$('.scroll').scrollLeft=Math.max(0,range().indexOf(date)*32-320)
 }
 
 function toast(msg){
@@ -166,10 +236,11 @@ async function request(url,body){
  if(!res.ok)throw Error(obj.error)
  return obj
 }
-async function save(next){
+async function save(next,replace=false,focusDay){
  const scroll=$('.scroll')
  const pos=[scroll.scrollLeft,scroll.scrollTop]
- state=await request('plan',JSON.stringify({data:next,version:state.version}))
+ state=await request('plan',JSON.stringify({data:next,version:state.version,replace}))
+ if(focusDay)date=focusDay
  dialog.close()
  render()
  $('.scroll').scrollTo(...pos)
@@ -183,11 +254,13 @@ function modal(title,content,submit,caption='Сохранить'){
  $('form').onsubmit=async ev=>{
   ev.preventDefault()
   const b=ev.submitter
-  if(!submit||b?.disabled)return
+  if(!submit||b?.disabled||ev.target.dataset?.saving)return
+  if(ev.target.dataset)ev.target.dataset.saving='1'
   if(b)b.disabled=true
-  try{await submit(Object.fromEntries(new FormData(ev.target)),structuredClone(data))}
+  $('.error').textContent=''
+  try{await submit(Object.fromEntries(new FormData(ev.target)),structuredClone(data),b?.value==='preview')}
   catch(err){$('.error').textContent=err.message;$('.error').scrollIntoView()}
-  finally{if(b)b.disabled=false}
+  finally{if(b)b.disabled=false;if(ev.target.dataset)delete ev.target.dataset.saving}
  }
 }
 const field=(l,name,v='',type='text',extra='required')=>'<label>'+l+'<input name="'+name+'" type="'+type+'" value="'+esc(v??'')+'" '+extra+'></label>'
@@ -224,11 +297,13 @@ function shifts(e,t,d,option){
  const current=e&&state.result[e.team][d].shifts[e.id]
  const a=current?.start??e?.default?.[0]??18,z=current?.end??e?.default?.[1]??36
  const b=option?.b??current?.break??e?.default?.[2]??26,c=option?b+option.pause:current?.resume??e?.default?.[3]??28
- modal(e?e.name:'График · '+t,(current?'<p>'+fmt(d)+' · '+shiftLabel(current)+(current.status==='work'?' · перерыв '+time(current.break)+'–'+time(current.resume):'')+'</p>':'')+spanDates().replaceAll('value="'+date+'"','value="'+d+'"')+select('Статус дня','status',Object.keys(labels).map(k=>opt(k,labels[k],(option?'work':v.status))).join(''))+
+ modal(e?e.name:'График · '+t,(current?'<p>'+fmt(d)+' · '+shiftLabel(current)+(current.status==='work'?' · перерыв '+time(current.break)+'–'+time(current.resume):'')+'</p>':'')+select('Статус дня','status',Object.keys(labels).map(k=>opt(k,labels[k],(option?'work':v.status))).join(''))+spanDates().replaceAll('value="'+date+'"','value="'+d+'"')+
  (option?'<p class="proposal">Предложен новый перерыв. Сохранение закрепит смену вручную и запустит пересчёт. Другие автосмены могут измениться.</p>':'')+
  '<div id="work" class="grid">'+clock('Начало смены','start',a)+clock('Конец смены','end',z)+clock('Перерыв с','b',b)+clock('Перерыв до','c',c)+'</div><div id="auto" class="grid">'+clock('Доступен с','from',v.from??e?.start??16)+clock('Доступен до','to',v.to??e?.end??40)+'</div>'+
- (e?field('Факт, ч · только за первую дату','fact',v.fact,'number','min="0" max="24" step="any"')+'<p>Оставьте минимум час работы до и после перерыва. Поле «Факт» не влияет на плановое покрытие. Смена заменит прежний статус на выбранные даты. Автопланирование использует общую длительность и указанное окно.</p>':'<p>Изменятся все активные сотрудники отдела, кроме отпусков, больничных и выходных. Чтобы открыть выходной для работы, измените его в карточке сотрудника.</p>'),
- (f,x)=>{
+ '<p id="shiftHint"></p>'+
+ (e?'<details><summary>Фактически отработанные часы</summary>'+field('Факт за первую дату, ч','fact',v.fact,'number','min="0" max="24" step="any"')+'<p>Факт не влияет на плановое покрытие.</p></details>':'<p>Изменятся все активные сотрудники отдела, кроме отпусков, больничных и выходных, включая скрытых поиском.</p>')+
+ '<button class="previewBtn" type="submit" value="preview">Проверить влияние на график</button><div id="impact" role="status"></div>',
+ async (f,x,preview)=>{
  let n=0
  for(const day of interval(f))for(const p of x.people){
   if(e?p.id!==e.id:p.team!==t||p.active===false||['vacation','sick','off'].includes(p.days[day]?.status))continue
@@ -242,10 +317,32 @@ function shifts(e,t,d,option){
   n++
  }
  if(!n)throw Error('Нет доступных сотрудников на эти даты')
- return save(x)
+ if(preview){
+   const output=$('#impact'), target=e?e.team:t
+   output.textContent='Проверяем…'
+   try{
+    const result=await request('preview',JSON.stringify({version:state.version,data:x}))
+    if(output.textContent!=='Проверяем…')return
+    const changes=interval(f).map(day=>{
+     const before=stats(day,state.result,[target]),after=stats(day,result,[target])
+     return '<div>'+fmt(day)+' · '+local(before.rate)+'% → '+local(after.rate)+'% · нехватка '+local(sum(before.deficit)/2)+' → '+local(sum(after.deficit)/2)+' чел.·ч</div>'
+    })
+    output.innerHTML='<b>'+esc(target)+' · до и после</b>'+changes.join('')+'<small>Изменения ещё не сохранены.</small>'
+   }catch(err){output.textContent='';throw err}
+   return
+ }
+ return save(x,false,f.d0)
  })
  const status=$('[name=status]')
- status.onchange=()=>{for(const k of ['work','auto'])$('#'+k).hidden=k!==status.value}
+ if(e)$('[name=d0]').onchange=ev=>{
+  $('[name=fact]').value=e.days[ev.target.value]?.fact??''
+ }
+ const clearPreview=()=>{$('#impact').textContent=''}
+ $('form').oninput=clearPreview
+ $('form').onchange=clearPreview
+ status.onchange=()=>{
+  $('#shiftHint').textContent=status.value==='work'?'Оставьте минимум час работы с каждой стороны перерыва.':status.value==='auto'?'Система подберёт смену в пределах доступных часов.':'На выбранные даты смен не будет.'
+  for(const k of ['work','auto'])$('#'+k).hidden=k!==status.value}
  status.onchange()
 }
 function planning(){
@@ -287,7 +384,7 @@ function departments(){
  })
 }
 function importBox(){
- modal('Импорт данных','<p>Загрузите книгу по образцу или JSON из экспорта исходных данных. При сохранении текущий набор будет заменён целиком.</p><a href="/template.xlsx" download>Скачать синтетический пример XLSX</a><input type="file" accept=".xlsx,.json" required name="file">'+select('Режим','kind','<option value="all">Весь набор данных</option><option value="people">Обновить справочник по ФИО из XLSX</option>')+'<p>При обновлении справочника сохраняются графики и прогноз. Новые сотрудники добавляются, отсутствующие в файле остаются.</p>'+btn('demo','Восстановить демоданные'),
+ modal('Импорт данных','<p>Загрузите книгу по образцу или JSON из экспорта исходных данных. При сохранении текущий набор будет заменён целиком. Полная замена и восстановление демоданных сбросят исходный график.</p><a href="/template.xlsx" download>Скачать синтетический пример XLSX</a><input type="file" accept=".xlsx,.json" required name="file">'+select('Режим','kind','<option value="all">Весь набор данных</option><option value="people">Обновить справочник по ФИО из XLSX</option>')+'<p>При обновлении справочника сохраняются графики и прогноз. Новые сотрудники добавляются, отсутствующие в файле остаются.</p>'+btn('demo','Восстановить демоданные'),
  async (f,x)=>{
  const excel=/\.xlsx$/i.test(f.file.name)
  let next
@@ -307,7 +404,7 @@ function importBox(){
  }
  next=x
  }
- await save(next)
+ await save(next,f.kind!=='people')
  },'Импортировать')
 }
 
@@ -355,14 +452,16 @@ function analysis(){
    advice='Проверьте перенос перерыва для <b>'+esc(e.name)+'</b> с '+time(v.break)+'–'+time(v.resume)+' на <b>'+time(b)+'–'+time(b+pause)+'</b>. При остальных неизменных сменах дефицит уменьшится на '+local(gain/2)+' чел.·ч. Согласуйте перенос и проверьте результат после пересчёта.'+
     btn('suggest:'+id,'Проверить в смене','edit')
   }
+  if(peak)advice+=btn('resolve:'+teams.indexOf(t),'Открыть смены отдела','cal','plain')
   return '<section><b>'+esc(t)+'</b><p>'+(peak?'Не хватает до '+peak+' чел. в '+slotLabel(r.deficit.indexOf(peak))+'. ':'')+(spare?'Запас до '+spare+' чел. в '+slotLabel(r.excess.indexOf(spare))+'.':'')+'</p>'+advice+'</section>'
  }).join('')
  modal('Баланс за день · '+fmt(date),'<div class="guide"><section><b>'+local(sum(s.excess)/2)+' избытка − '+local(loss)+' дефицита = '+local(sum(s.excess)/2-loss)+' чел.·ч</b><p>Каждый получас считаем отдельно по отделам. Два оператора за полчаса дают один человеко-час. '+(total?'Закрыто '+local(total-loss)+' из '+local(total)+' чел.·ч потребности ('+local(s.rate)+'%).':'При нулевой потребности покрытие принято за 100%. Проверьте прогноз.')+'</p></section>'+detail+'</div>'+btn('help','Инструкция супервизора','','plain'))
 }
 const manual=[
+ ['Сохраните точку сравнения','Нажмите «Зафиксировать исходный график». Сравнение за выбранный день останется после нескольких изменений. «На сменах» открывает список работающих. В форме смены можно проверить влияние правки без сохранения.'],
  ['Выберите отдел и дату','На вкладке «График» проверьте фильтры над карточками. Даже в режиме «Неделя» или «Месяц» карточки относятся к одному дню. Поиск по ФИО скрывает строки, но не меняет итоги.'],
  ['Найдите проблемный получас','Нажмите «Показать дефицит». В «Покрытии» сравните потребность с числом людей на линии по плану, за вычетом перерывов. Нажмите столбец диаграммы, чтобы перейти к строке. Пик спроса и наибольшая нехватка могут приходиться на разное время.'],
- ['Разберите баланс','Нажмите «Разобрать баланс». Найдите отдел с нехваткой и время, когда есть запас. В разных отделах плюс и минус возможны даже в один получас. В заголовках недели и месяца показаны максимальные отклонения в людях, а в карточках — суммы за день в человеко-часах.'],
+ ['Разберите баланс','Нажмите «Варианты решения» или «Разобрать баланс». Найдите отдел с нехваткой и время, когда есть запас. В разных отделах плюс и минус возможны даже в один получас. В заголовках недели и месяца показаны максимальные отклонения в людях, а в карточках — суммы за день в человеко-часах.'],
  ['Проверьте перенос перерыва','Если есть вариант, нажмите «Проверить в смене». Проверьте ФИО, дату и новые часы, согласуйте перенос. До и после перерыва нужен минимум час работы. «Сохранить» закрепит смену вручную. «Отмена» оставит график без изменений.'],
  ['Если перенос не помогает','Откройте «График» → «День». Проверьте отсутствия и доступность. Нажмите ячейку сотрудника, задайте статус и даты. Для подбора смены выберите «Автопланирование» и укажите доступные часы. «График отдела» затрагивает и скрытых поиском сотрудников.'],
  ['Пересчитайте график','Сохранение уже обновляет покрытие. Для подбора смен нажмите «Рассчитать график». Начните с режима «Только свободные дни и автоназначения». Оптимизация закреплённых смен может снять смену. Общие правила действуют на все даты и отделы.'],
@@ -479,6 +578,13 @@ document.addEventListener('click',ev=>{
  const [a,k,d]=target.dataset.a.split(':')
  const e=data.people.find(p=>p.id===k)
  switch(a){
+ case 'roster':return roster()
+ case 'changes':return changes()
+ case 'pin':return pin()
+ case 'daily':case 'resolve':
+  if(a==='resolve')team=teams[+k]
+  else if(k)date=k
+  page=0;mode=0;rosterSearch='';collapsed.clear();dialog.close();break
  case 'page':page=+k;only=false;break
  case 'mode':mode=+k;break
  case 'day':page=1;date=k;only=false;break
@@ -513,9 +619,9 @@ document.addEventListener('click',ev=>{
  case 'load':return loadForecast()
  case 'plan':return planning()
  case 'delete':return modal('Удалить сотрудника?','<p>'+esc(e.name)+' и все назначения будут удалены.</p>',(_,x)=>{x.people=x.people.filter(p=>p.id!==k);return save(x)},'Удалить')
- case 'demo':return modal('Восстановить демоданные?', '<p>Текущий график, сотрудники, правила и прогноз всех отделов будут заменены примером. Чтобы сохранить копию, нажмите «Отмена» и выберите «Экспорт» → «Исходные данные · JSON».</p>',async ()=>{
+ case 'demo':return modal('Восстановить демоданные?', '<p>Текущий график, сотрудники, правила и прогноз всех отделов будут заменены примером. Исходный график сравнения будет сброшен. Чтобы сохранить копию, нажмите «Отмена» и выберите «Экспорт» → «Исходные данные · JSON».</p>',async ()=>{
   const sample=await request('demo')
-  await save(sample)
+  await save(sample,true)
   page=0;mode=1;only=false;team='';date='2026-12-15';query=rosterSearch='';collapsed.clear()
   render()
  },'Восстановить')

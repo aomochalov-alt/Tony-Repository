@@ -126,7 +126,13 @@ class PlannerTest(unittest.TestCase):
             data = call('excel', BOOK)
             self.assertEqual(data,call('state')['data'])
             data['forecast']['Отдел А'][DATE] = [500]*12
+            pinned = call('baseline',b'{"version":1}')
+            self.assertEqual(pinned['baseline']['result'],pinned['result'])
+            with self.assertRaises(HTTPError):
+                call('baseline',b'{"version":1}')
             payload = json.dumps(dict(version=1,data=data)).encode()
+            self.assertEqual(call('preview',payload),plan(data))
+            self.assertEqual(server.load(),pinned)
             new = call('plan',payload)
             self.assertEqual(new['version'],2)
             self.assertEqual(new['result']['Отдел А'][DATE]['need'],[50]*24)
@@ -135,6 +141,7 @@ class PlannerTest(unittest.TestCase):
                 with self.assertRaises(HTTPError) as err:
                     call('plan',raw)
                 self.assertEqual(err.exception.code,400)
+            self.assertEqual(new['baseline'],pinned['baseline'])
             self.assertEqual(new,server.load())
             self.assertEqual(new,call('state'))
 

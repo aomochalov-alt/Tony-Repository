@@ -210,3 +210,44 @@ hr{border:0;border-top:1px solid var(--line);margin:0}
 .guide button{display:flex;margin-top:10px;color:#393fb3}
 .proposal{padding:10px;background:#eef0ff;color:#333d98}
 @media(max-width:760px){.balance{padding:10px 12px}.balance button{margin:0}.notice .row{white-space:normal}}
+
+/* Сводка и сравнение */
+.summary .notice{padding:12px 19px;gap:6px;overflow-wrap:anywhere}
+.notice b{font-size:16px;line-height:1.55}
+.notice .row button:last-child{background:white;padding:0 12px;border:1px solid #0001}
+.facts,.baseline,.advice{padding:5px 20px;font-size:13px;border-top:1px solid var(--line);color:#516078}
+.facts button,.worker button,.advice button,.baseline button{height:auto;min-height:31px;color:#4348c9;font-weight:600;white-space:normal;text-align:left;overflow-wrap:anywhere}
+.baseline{background:#f3f5ff;padding-block:10px;line-height:1.8}
+.baseline b{margin-right:12px;color:#393ea5}
+.advice,#impact:not(:empty){background:#edf9f6;color:#086352}
+.advice button{color:inherit}
+.worker{display:flex;align-items:center;justify-content:space-between;gap:4px 10px;flex-wrap:wrap;border-bottom:1px solid var(--line);font-size:13px;padding:4px 0}
+#impact:not(:empty){font-size:13px;line-height:1.8;padding:12px;border-radius:10px;max-height:180px;overflow:auto}
+#impact:empty{display:none}
+.previewBtn{color:#383eb7;border-color:#cdd3ff;background:#f6f7ff}
+summary{cursor:pointer;color:#4a50bc}
+.cal :is(.red,.blue,.green){font-weight:600;border-radius:4px}
+.red{background:#fff0ef;color:#ad302b}
+.blue{background:#e8f4ff;color:#185789}
+.green{background:#e3f7ef;color:#086349}
+.cal:is(.day,.month) :is(td,th):first-child{width:245px;padding-left:10px}
+.cal:is(.day,.month) .group{flex-wrap:wrap;gap:3px}
+.cal:is(.day,.month) .group button{padding:0 2px}
+.cal.month :is(td,th):not(:first-child){padding:3px 1px}
+.cal.month th button{padding:0;line-height:19px}
+.cal.month th :is(b,span){display:block;font-size:12px;padding:1px 0}
+.cal.month .chip{padding:0;font-size:11px;height:32px;border-radius:5px}
+.cal.month td{height:42px}
+.cal.day th:not(:first-child){padding:4px 1px}
+.cal.day th,.cal.day th button{font-size:12px;line-height:21px}
+.ticks span{display:block;line-height:21px;margin:1px 0}
+.day th:first-child .ticks span{padding-left:4px}
+.cal.day td{height:36px}
+.cal.day .chip{height:35px}
+.cal.day .chip:hover{outline:2px solid #3c42ba;outline-offset:-2px}
+@media(max-width:760px){
+ .cal:is(.day,.month) :is(td,th):first-child{width:145px;padding-left:6px}
+ .facts,.baseline,.advice,.summary .notice{padding:9px 12px}
+ .notice b{font-size:14px}
+ .facts{gap:4px}
+}

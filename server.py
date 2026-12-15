@@ -73,13 +73,24 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as err:
                     raise ValueError('Не удалось прочитать XLSX. Сверьте листы, даты и время с шаблоном.') from err
                 return self.reply(snapshot(data,0)['data'])
-            check(self.path=='/api/plan','Неизвестный метод')
+            check(self.path in ('/api/plan','/api/baseline','/api/preview'),'Неизвестный метод')
             req=json.loads(raw,object_pairs_hook=unique_fields)
             with WRITE_LOCK:
                 old=self.server.state
                 check(req['version']==old['version'],'Расчёт уже изменён. Обновите страницу.')
-                state=snapshot(req['data'],old['version']+1)
-                state['previous']={k:old[k] for k in ('result','version')}
+                if self.path=='/api/baseline':
+                    check(req.get('expected')==old.get('baseline',{}).get('version'),
+                          'Исходный график изменён. Обновите страницу.')
+                    baseline={k:old[k] for k in ('result','version')}
+                    baseline['names']={e['id']:e['name'] for e in old['data']['people']}
+                    state=dict(old,baseline=baseline)
+                else:
+                    state=snapshot(req['data'],old['version']+1)
+                    if self.path=='/api/preview':
+                        return self.reply(state['result'])
+                    state['previous']={k:old[k] for k in ('result','version')}
+                    if 'baseline' in old and req.get('replace') is not True:
+                        state['baseline']=old['baseline']
                 tmp=STATE.with_suffix('.tmp')
                 tmp.write_text(json.dumps(state,ensure_ascii=False,allow_nan=False),encoding='utf8')
                 tmp.replace(STATE)
