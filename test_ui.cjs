@@ -1,0 +1,76 @@
+// Run against a temporary local server. No browser, no writes to the original project.
+const {spawn}=require('node:child_process')
+const fs=require('node:fs')
+const vm=require('node:vm')
+const assert=require('node:assert/strict')
+const temp=fs.mkdtempSync('./ui-test-')
+const files=['server.py','excel.py','planner.py','app.js','index.html','style.css','demo.py']
+for(const file of files)fs.copyFileSync(file,temp+'/'+file)
+const proc=spawn(process.env.PYTHON||'python3',['server.py','--port','0'],{cwd:temp,stdio:['ignore','pipe','inherit']})
+proc.stdout.once('data',async buf=>{
+ const base=buf.toString().trim()
+ const elements={},events={},exports=[]
+ const document={
+  querySelector:k=>elements[k]??={scrollTo(){},close(){},showModal(){},scrollIntoView(){}},
+  addEventListener:(k,fn)=>events[k]=fn,
+  createElement:()=>({click(){}})
+ }
+ const ctx=vm.createContext({
+  document,fetch:(url,opts)=>fetch(base+url,opts),structuredClone,crypto,
+  clearTimeout,setTimeout:()=>{},Blob,URL:{createObjectURL:blob=>exports.push(blob)},
+  FormData:class{constructor(form){return Object.entries(form)}}
+ })
+ const run=code=>vm.runInContext(code,ctx)
+ const click=a=>events.click({target:{closest:()=>({dataset:{a}})}})
+ const submit=async fields=>{
+  await elements.form.onsubmit({target:fields,preventDefault(){}})
+  assert.ok(!elements['.error']?.textContent,elements['.error']?.textContent)
+ }
+ try{
+  for(const path of ['/','/style.css'])assert.equal((await fetch(base+path)).status,200)
+  await run(await (await fetch(base+'/app.js')).text())
+  assert.match(elements.main.innerHTML,/График смен/)
+  for(const [mode,count] of [[0,24],[1,7],[2,31]]){
+   click('mode:'+mode)
+   assert.equal(elements.main.innerHTML.match(/data-a="shift:/g).length,count*50)
+  }
+  click('day:2026-12-15')
+  assert.match(elements.main.innerHTML,/08:00 – 08:30/)
+  click('load')
+  const f={team:'Отдел А',factor:'2'}
+  for(let i=0;i<12;i++)f['h'+i]='100'
+  await submit(f)
+  assert.match(elements.main.innerHTML,/Расчёт №1 → №2/)
+  click('page:2')
+  click('person')
+  await submit({name:'Тест',team:'Отдел А',rate:'0',active:'yes',start:16,end:40})
+  const id=run('data.people.at(-1).id')
+  click('schedule:'+id)
+  click('shift:'+id+':2026-12-15')
+  const dates={d0:'2026-12-15',d1:'2026-12-15'}
+  await submit({...dates,status:'sick',fact:'0'})
+  click('page:0')
+  click('bulk:0')
+  await submit({...dates,status:'auto',from:16,to:40})
+  click('plan')
+  await submit({...dates,team:'Отдел А',kind:'release',aht:300,occupancy:85,length:8,pause:30})
+  click('export')
+  for(const k of ['coverage','schedule','input'])click('download:'+k)
+  const [coverage,schedule,input]=await Promise.all(exports.map(async b=>JSON.parse(await b.text())))
+  assert.equal(coverage.version,6)
+  assert.equal(schedule.rows.length,51*35)
+  assert.equal(coverage.rows.length,3*35*24)
+  assert.equal(input.people.at(-1).rate,0)
+  assert.equal(schedule.rows.find(r=>r.id===id&&r.date===dates.d0).status,'Больничный')
+  const check=await (await fetch(base+'/api/state')).json()
+  for(const row of coverage.rows){
+   const t=row.start.split(':').map(Number)
+   const idx=t[0]*2+t[1]/30-16
+   for(const k of ['need','actual','deficit','excess'])assert.equal(row[k],check.result[row.team][row.date][k][idx])
+  }
+  console.log('UI logic, HTTP and JSON checks passed')
+ }finally{
+  proc.kill()
+  proc.once('exit',()=>fs.rmSync(temp,{recursive:true}))
+ }
+})

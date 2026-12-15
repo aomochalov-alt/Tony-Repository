@@ -2,3 +2,5 @@ __pycache__/
 .venv/
 state.json
 state.tmp
+wfm-practice-data.xlsx
+ui-test-*/
